@@ -67,6 +67,26 @@ merge_payload_bin := $(BUILD_DIR)/merge_payload.bin
 .PHONY: all help
 all: help
 
+.PHONY: irq-security-build irq-security-baseline irq-security-hardened irq-security-report irq-security-examples irq-security-in-service
+IRQ_SECURITY_OUT ?= $(BUILD_DIR)/irq-security/results
+IRQ_SECURITY_OVERRIDES ?=
+IRQ_IN_SERVICE_OUT ?= $(BUILD_DIR)/irq-security/in-service-check
+.PHONY: irq-security-verify
+irq-security-verify:
+	/usr/bin/python3 scripts/verify_irq_security.py --out $(IRQ_SECURITY_OUT)/positive-verification
+irq-security-build:
+	/usr/bin/python3 scripts/build_irq_security.py
+irq-security-baseline:
+	/usr/bin/python3 scripts/run_irq_security.py --profile security-baseline --out $(IRQ_SECURITY_OUT)/baseline
+irq-security-hardened:
+	/usr/bin/python3 scripts/run_irq_security.py --profile security-hardened --out $(IRQ_SECURITY_OUT)/hardened
+irq-security-report:
+	/usr/bin/python3 scripts/report_irq_security.py $(IRQ_SECURITY_OUT)/baseline/attack_results.json $(IRQ_SECURITY_OUT)/hardened/attack_results.json --out $(IRQ_SECURITY_OUT)/report.md
+irq-security-examples:
+	/usr/bin/python3 scripts/irq_security_examples.py $(IRQ_SECURITY_OUT)/baseline/attack_results.json $(IRQ_SECURITY_OUT)/hardened/attack_results.json $(foreach f,$(IRQ_SECURITY_OVERRIDES),--override $(f)) --out $(IRQ_SECURITY_OUT)/paper-examples
+irq-security-in-service:
+	/usr/bin/python3 scripts/run_irq_security.py --profile security-hardened --cases 11 --out $(IRQ_IN_SERVICE_OUT)
+
 help:
 	@echo "Makefile for developing and testing the OP-TEE OS on BOSC Xiangshan Nanhu-v3a platform"
 	@echo "Usage: make [target]"
@@ -87,6 +107,11 @@ help:
 	@echo "  run-payload      Run QEMU with one built images, it will be packaged together"
 	@echo "  run-fpga         Run QEMU with two built images, opensbi + Linux + optee will be merged"
 	@echo "  secirq           Build OpenSBI+DTB for secure-IRQ debug"
+	@echo "  irq-demo-build   Build both secure IRQ demos and matching guest images"
+	@echo "  irq-demo-smoke   Run demos and four existing IRQ scenarios"
+	@echo "  irq-demo-bench   Run repeated secure IRQ measurements"
+	@echo "  irq-demo-analyze Validate measurements and generate tables (set IRQ_DEMO_ANALYSIS)"
+	@echo "  irq-security-in-service  Independently validate the PLIC in-service state machine"
 	@echo "  merge            Merge OpensSBI Linux Op-TEE into one bin according to the specified address range"
 	@echo "  debug            Run QEMU with debugging enabled"
 	@echo "  qemu-clean       Clean QEMU build directory"
@@ -320,3 +345,24 @@ clean-all:
 	rm -f $(dtb_file)
 	rm -rf $(opensbi_builddir)
 	rm -rf $(merge_payload_bin)
+
+# Reproducible secure IRQ application demos (single hart)
+IRQ_DEMO_OUT ?= $(BUILD_DIR)/irq-demo-results
+IRQ_DEMO_ANALYSIS ?= $(IRQ_DEMO_OUT)/analysis
+.PHONY: irq-demo-build irq-demo-smoke irq-demo-bench irq-demo-analyze
+irq-demo-build:
+	/usr/bin/python3 scripts/build_secure_irq_demos.py --jobs $(NPROC)
+irq-demo-smoke:
+	/usr/bin/python3 scripts/run_secure_irq_demos.py --smoke --out $(IRQ_DEMO_OUT)/smoke
+irq-demo-bench:
+	/usr/bin/python3 scripts/run_secure_irq_demos.py --out $(IRQ_DEMO_OUT)/performance
+irq-demo-analyze:
+	/usr/bin/python3 scripts/analyze_secure_irq_demos.py $(IRQ_DEMO_OUT)/performance --out $(IRQ_DEMO_ANALYSIS) --no-plots
+
+# Positive-path paper experiments. Each stage requires a fresh output directory.
+IRQ_PAPER_OUT ?= $(BUILD_DIR)/irq-paper/$(shell date -u +%Y%m%dT%H%M%S)-$(shell bash -c 'echo $$$$')
+IRQ_PAPER_BUILD ?= $(BUILD_DIR)/irq-paper-build
+IRQ_PAPER_INPUT ?= $(IRQ_PAPER_OUT)
+.PHONY: irq-paper-build irq-paper-demo irq-paper-config-check irq-paper-bench irq-paper-report irq-paper-all
+irq-paper-build irq-paper-demo irq-paper-config-check irq-paper-bench irq-paper-report irq-paper-all:
+	/usr/bin/python3 scripts/irq_paper.py $(patsubst irq-paper-%,%,$@) --out "$(IRQ_PAPER_OUT)" --build-dir "$(IRQ_PAPER_BUILD)" --input "$(IRQ_PAPER_INPUT)" --jobs $(NPROC)
