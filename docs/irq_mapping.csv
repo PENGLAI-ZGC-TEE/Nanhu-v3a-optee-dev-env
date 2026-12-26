@@ -1,0 +1,18 @@
+论文编号,章节,原标识,主题,计数规则,证据文件（项目根目录相对路径）,代码入口
+E1,5.2.1,E1 + E6,归属与跨域路由,共享4000个事件,build/paper-security-v2/run01/analysis/routes.csv,scripts/paper_v2/collect.py
+E2,5.2.2,E2,安全配置隔离,复用E1的10次启动,build/paper-security-v2/run01/analysis/permissions.csv,scripts/paper_v2/checks.py
+E3,5.2.4,E3,事件序列一致性,取每次启动最后一行的累计数,build/paper-security-v2/run01/analysis/sequence.csv,scripts/paper_v2/checks.py
+E4,5.3.2,E4,普通中断频率窗口,40个窗口共1600次重叠,build/paper-security-v2/run01/analysis/workload.csv,scripts/paper_v2/workload.h
+E4,5.3.2,补充A,四组可信计算,96批196608次不含演示,build/irqbench/report/integrity_trials.csv,scripts/irqbench/integrity.py
+E5,5.2.3,E5,在服与待处理状态,10轮每轮7步,build/paper-security-v2/run01/analysis/machine.csv,scripts/paper_v2/checks.py
+E6,5.3.1,E7,上下文恢复,复用原E1和E4的5600次返回,build/paper-security-v2/run01/analysis/context.csv,scripts/paper_v2/observer.h
+E7.1,5.4.1,E9.5,PLIC模型开销,30进程对照及30进程复测,build/e95/run01/blocks.csv,scripts/irq_e95.py
+E7.2,5.4.2,E8,分阶段时延,各域2000个样本分开统计,build/paper-security-v2/run01/analysis/latency.csv,scripts/paper_v2/report.py
+E7.3,5.4.3,E9,多规模业务与存储,1080行汇总来自90次启动,build/paper-security-v2/run01/analysis/paired.csv,scripts/paper_v2/report.py
+E7.3,5.4.3,E9复测,1 KiB配置对照,24个配对块,build/e9/run01/report/blocks.csv,scripts/irq_e9.py
+E7.3,5.4.3,E9可信侧对照,早期SHA专项,旧PTA结果单列不与补充A合并,build/e9/run01/report/pta.csv,scripts/irq_e9_secure.py
+E7.3,5.4.4,补充B,六档业务负载,12次启动内配对,build/irqbench/report/load_summary.csv,scripts/irqbench/load.py
+E7.3,5.4.5,异常复核,负值敏感性,复用E9复测与补充B不增加样本,build/showcase/sensitivity/selection_bias.csv,scripts/irq_sensitivity.py
+E8,5.3.3,E10,连续处理,300个窗口来自3轮,build/paper-security-v2/run01/analysis/stability.csv,scripts/paper_v2/checks.py
+Demo 1,5.5.1,REE演示升级,凭据撤销,仅展示应用,build/showcase/run02/credential/events.json,host/nanhu_irq_demo/credential_show.c
+Demo 2,5.5.2,TEE演示升级,可信计算恢复,复用补充A镜像不累计,build/showcase/run02/sha256/events.json,scripts/irq_showcase.py

@@ -1,5 +1,11 @@
 # Development environment for building and testing OP-TEE OS on the Nanhu-v3a board
 
+## 南湖安全中断论文实验
+
+[第五章初稿与证据索引](docs/irq_chapter5.md) · [新旧编号对照表](docs/irq_mapping.csv) · [两个应用演示](docs/irq_showcase.md)
+
+论文按 8 组实验和 2 个应用演示组织。原始日志、运行脚本和既有报告沿用采集编号。章内的 build 链接需要本地实验记录。
+
 ## Download
 ```
 git clone https://github.com/PENGLAI-ZGC-TEE/Nanhu-v3a-optee-dev-env.git
