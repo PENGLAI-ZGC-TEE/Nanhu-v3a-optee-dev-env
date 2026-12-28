@@ -23,7 +23,9 @@ def schedule(n):
 
 def collect(out,counting=False,n=8):
     out.mkdir(parents=True)
-    models={g:profile(MODEL,g) for g in ['baseline','hardened']}
+    # The instruction-counter run only boots the secure IRQ implementation.
+    groups = ['hardened'] if counting else ['baseline', 'hardened']
+    models={g:profile(MODEL,g) for g in groups}
     for k in ('linux','tee','overlay','qemu'):
         if len({m['images'][k]['sha256'] for m in models.values()})!=1:
             raise ValueError(k)
