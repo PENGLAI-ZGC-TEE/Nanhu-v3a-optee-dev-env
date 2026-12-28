@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-from paper_v2.build import ROOT, put
+from paper_v2.build import ROOT, put, qemu, sha
 from paper_v2.collect import Lab, profile
 from paper_v2.checks import require
 
@@ -89,11 +89,11 @@ def trial(g, row):
         g.child.expect(r'\[ree-plic\] eoi cpu=0 hwirq=44', timeout=4)
 
 
-def collect(out, boot):
+def collect(out, boot, model, policy):
     out.mkdir()
-    manifest = profile(MODEL, 'hardened')
+    manifest = profile(model, 'hardened')
     g = Lab(manifest, out)
-    r = dict(boot=boot, manifest=manifest, rows=[])
+    r = dict(boot=boot, manifest=manifest, policy=policy, rows=[])
     try:
         g.boot()
         r['initial'] = g.status()
@@ -116,7 +116,7 @@ def collect(out, boot):
         put(out/'raw.json', r)
 
 
-def verify_row(row, log):
+def verify_row(row, log, policy):
     w, seq = row['world'], row['seq']
     a, b, z = (row[k] for k in ('armed', 'before', 'after'))
     cpu = row['cpu']
@@ -133,7 +133,7 @@ def verify_row(row, log):
     require(not z['pending'] & MASK and not (z['track_m'] | z['track_s']) & 1,
             'final idle')
     require(row['snap'][3:6] == [seq, seq, max(0, seq-6)], 'trusted counters')
-    order = [45, 44] if not w or a['p45'] > a['p44'] else [44, 45]
+    order = [45, 44] if policy == 'secure-first' or not w or a['p45'] > a['p44'] else [44, 45]
     trace = log[row['start']:row['end']].decode()
     traps = re.findall(r'async:1, .*?desc=([ms])_external', trace)
     actions = re.findall(r'plic-tee (claim|complete): ctx=(\d) hart=0 mode=(.) irq=(\d+) sec=(\d) ws=(\d)', trace)
@@ -163,6 +163,8 @@ def replay(out, boots):
         r = json.loads((d/'raw.json').read_text())
         if i == 0:
             manifest = r['manifest']
+            policy = r.get('policy', 'legacy')
+        require(policy in ('legacy', 'secure-first') and r.get('policy','legacy') == policy, 'policy')
         require(r['manifest'] == manifest and r['boot'] == i, 'manifest/boot')
         s = r['final']
         require(s['events'] == s['last_sequence'] == 12 and s['ns_interrupts'] == 6
@@ -178,7 +180,7 @@ def replay(out, boots):
             writes.extend((0x30002000,3) if irq==44 else (0x30003000,2*n+1) for irq in row['inject'])
             writes.extend([(BASE+176,1), (BASE+180,1)])
             try:
-                results.append(dict(boot=i, **verify_row(row, log)))
+                results.append(dict(boot=i, **verify_row(row, log, policy)))
             except ValueError as e:
                 raise ValueError((i,n,e)) from e
         require(sorted(cases) == sorted((w,p,o) for w in (0,1) for p in PRIORITIES for o in ORDERS),
@@ -209,10 +211,24 @@ def replay(out, boots):
     print('PASS',len(results),'pairs')
 
 
+def build_model(model):
+    """Rebuild the observer from the checked-out PLIC, reuse verified E7 guest images."""
+    from shutil import copyfile
+    (model/'hardened').mkdir(parents=True)
+    manifest = profile(MODEL, 'hardened')
+    qemu(model)
+    manifest['images']['qemu'] = dict(path=str((model/'qemu').relative_to(ROOT)),
+                                   sha256=sha(model/'qemu'))
+    put(model/'hardened/manifest.json', manifest)
+    copyfile(ROOT/manifest['images']['dtb']['path'], model/'hardened/nanhu.dtb')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
     parser.add_argument('--boots', type=int, default=10)
+    parser.add_argument('--model', type=Path, help='existing instrumented model directory')
+    parser.add_argument('--policy', choices=('legacy','secure-first'), default='secure-first')
     parser.add_argument('--replay', action='store_true')
     args = parser.parse_args()
     if args.boots < 1:
@@ -220,6 +236,13 @@ if __name__ == '__main__':
     out = args.out.resolve()
     if not args.replay:
         out.mkdir(parents=True)
+        model = args.model
+        if model is None:
+            if args.policy == 'legacy':
+                model = MODEL
+            else:
+                model = out/'model'
+                build_model(model)
         for i in range(args.boots):
-            collect(out/f'{i:02}', i)
+            collect(out/f'{i:02}', i, model.resolve(), args.policy)
     replay(out, args.boots)

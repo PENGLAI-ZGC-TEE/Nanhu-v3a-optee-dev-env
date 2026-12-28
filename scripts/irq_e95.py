@@ -23,7 +23,10 @@ def reference(s):
         return s[s.index(a):s.index(b)]
     pick = section('static uint32_t sifive_plic_claimed', 'static uint64_t sifive_plic_read')
     pick = pick.replace(section('    if (plic->irq_track[addrid].in_service)', '    for (i = 0; i < plic->bitfield_words; i++)'), '')
-    pick = pick.replace('            bool allowed = plic_irq_allowed(plic, addrid, irq);', '').replace('enabled && allowed &&', 'enabled &&')
+    # Remove both security eligibility and the secure-first tie breaker.
+    pick = pick.replace('    bool best_secure = false;\n', '')
+    pick = pick.replace(section('            bool secure;', '                max_irq = irq;'),
+                        '            if (enabled && prio > threshold && prio > max_prio) {\n')
     read = section('static uint64_t sifive_plic_read', '            qemu_log_mask(LOG_GUEST_ERROR,\n                          "plic-mmio claim-read') + """
             if (max_irq) {
                 sifive_plic_set_pending(plic, max_irq, false);
