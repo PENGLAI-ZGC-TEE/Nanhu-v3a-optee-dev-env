@@ -28,6 +28,7 @@ class Guest:
                 '-qmp', f'unix:{self.qmppath},server=on,wait=off',
                 '-qtest-log', str(out/'qtest.log'),
                 '-d', 'guest_errors', '-D', str(out/'qemu.log')]
+        args.extend(getattr(self, 'extra_qemu_args', ()))
         if 'overlay' in images:
             args.extend(['-device', f"loader,file={images['overlay']},addr=0x89000000"])
         (out/'command.json').write_text(json.dumps([str(images['qemu'])]+args))

@@ -1,0 +1,95 @@
+diff --git a/lib/sbi/sbi_domain_context.c b/lib/sbi/sbi_domain_context.c
+index cfa5c17af91e304c74c7851ed577308eabd25617..f3005d43384cf29ed809e3e9fb9d9177eb5f1c91 100644
+--- a/lib/sbi/sbi_domain_context.c
++++ b/lib/sbi/sbi_domain_context.c
+@@ -216,6 +216,75 @@ static void hart_context_set(struct sbi_domain *dom, u32 hartindex,
+ 	hart_context_get(sbi_domain_thishart_ptr(),			\
+ 			 sbi_hartid_to_hartindex(current_hartid()))
+ 
++/* Nanhu RV64: pack eight permissions per CSR instead of read-modify-writing
++ * each entry twice. Keep the domain region order and the original fences.
++ * Validate the entire layout before changing any CSR. */
++static bool nanhu_pmp_switch(struct sbi_scratch *scratch, struct sbi_domain *dom)
++{
++#if defined(NANHU_PMP_BATCH) && __riscv_xlen == 64
++	struct sbi_domain_memregion *reg;
++	unsigned long cfg[2] = { 0 }, addr[16], flags;
++	unsigned int n = 0, i;
++
++	if (sbi_hart_pmp_count(scratch) != 16 ||
++	    sbi_hart_pmp_log2gran(scratch) != PMP_SHIFT ||
++	    sbi_hart_pmp_addrbits(scratch) != 54 ||
++	    sbi_hart_has_extension(scratch, SBI_HART_EXT_SMEPMP) ||
++	    misa_extension('H') || !misa_extension('S') ||
++	    ((csr_read(CSR_PMPCFG0) | csr_read(CSR_PMPCFG2)) &
++	     0x8080808080808080UL))
++		return false;
++
++	sbi_domain_for_each_memregion(dom, reg) {
++		if (n == 16 || reg->order <= PMP_SHIFT || reg->order > 64 ||
++		    (reg->base >> PMP_SHIFT) >= (1UL << 54) ||
++		    (reg->flags & SBI_DOMAIN_MEMREGION_ENF_PERMISSIONS))
++			return false;
++
++		flags = PMP_A_NAPOT;
++		if (reg->flags & SBI_DOMAIN_MEMREGION_SU_READABLE)
++			flags |= PMP_R;
++		if (reg->flags & SBI_DOMAIN_MEMREGION_SU_WRITABLE)
++			flags |= PMP_W;
++		if (reg->flags & SBI_DOMAIN_MEMREGION_SU_EXECUTABLE)
++			flags |= PMP_X;
++		cfg[n / 8] |= flags << (8 * (n % 8));
++		/* Domain regions are naturally aligned. Match pmp_set for XLEN. */
++		addr[n++] = reg->order == 64 ? ~0UL :
++			(reg->base >> PMP_SHIFT) |
++			((1UL << (reg->order - PMP_SHIFT - 1)) - 1);
++	}
++
++	/* Disable lower priority entries first. Never retain a stale slot. */
++	csr_write(CSR_PMPCFG2, 0);
++	csr_write(CSR_PMPCFG0, 0);
++	/* A full RV64 configuration bank always maps to the first eight
++	 * address CSRs. Avoid eight calls through the CSR-number dispatcher
++	 * while preserving the validated order and every address write. */
++	i = 0;
++	if (n >= 8) {
++		csr_write(CSR_PMPADDR0, addr[0]);
++		csr_write(CSR_PMPADDR0 + 1, addr[1]);
++		csr_write(CSR_PMPADDR0 + 2, addr[2]);
++		csr_write(CSR_PMPADDR0 + 3, addr[3]);
++		csr_write(CSR_PMPADDR0 + 4, addr[4]);
++		csr_write(CSR_PMPADDR0 + 5, addr[5]);
++		csr_write(CSR_PMPADDR0 + 6, addr[6]);
++		csr_write(CSR_PMPADDR0 + 7, addr[7]);
++		i = 8;
++	}
++	for (; i < n; i++)
++		csr_write_num(CSR_PMPADDR0 + i, addr[i]);
++	csr_write(CSR_PMPCFG0, cfg[0]);
++	if (cfg[1])
++		csr_write(CSR_PMPCFG2, cfg[1]);
++	__asm__ __volatile__("sfence.vma" ::: "memory");
++	return true;
++#else
++	return false;
++#endif
++}
++
+ /**
+  * Switches the HART context from the current domain to the target domain.
+  * This includes changing domain assignments and reconfiguring PMP, as well
+@@ -250,10 +319,11 @@ static void switch_to_next_domain_context(struct hart_context *ctx,
+ 	spin_unlock(&target_dom->assigned_harts_lock);
+ 
+ 	/* Reconfigure PMP settings for the new domain */
+-	for (int i = 0; i < pmp_count; i++) {
+-		pmp_disable(i);
++	if (!nanhu_pmp_switch(scratch, target_dom)) {
++		for (int i = 0; i < pmp_count; i++)
++			pmp_disable(i);
++		sbi_hart_pmp_configure(scratch);
+ 	}
+-	sbi_hart_pmp_configure(scratch);
+ 
+ 	if (trace) {
+ 		trap_ctx = sbi_trap_get_context(scratch);
